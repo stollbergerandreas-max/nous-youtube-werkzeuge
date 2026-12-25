@@ -1,0 +1,227 @@
+# CodeRabbit-Konfiguration — Vorlage fuer ALLE eigenen Repos
+#
+# WARUM DIESE DATEI EXISTIERT (Entscheid Lernender 2026-08-30, nous.db #395):
+# Ohne sie reviewt CodeRabbit bei JEDEM Push automatisch. Am 30.08. waren dadurch
+# 63 Review-Versuche in 7 Tagen aufgelaufen; das Kontingent drosselte auf EIN Review
+# je Stunde, geteilt ueber alle Repos und beide parallel laufenden Sessions.
+# Allein ein PR verbrauchte sechs Versuche, weil sechs Commits einzeln gepusht wurden.
+#
+# SSOT: CODE_REVIEW_WORKFLOW.md v7.1
+# Vorlage: origin/main DIESES Repos (nous-scripts-core). Aenderungen per PR hier, dann
+# ~/Nous/scripts/coderabbit_config_rollout.sh --apply — es liest origin/main, nie eine
+# Datei im Dateisystem (nous.db #416; die alte ~/Nous/config/vorlagen/ ist entfallen).
+
+language: de-DE
+
+reviews:
+  # Kein Review beim Push. Der Anstoss erfolgt BEWUSST, wenn ein Stand fertig ist —
+  # und seit 31.08.2026 VERBINDLICH ueber das Takt-Werkzeug, nicht von Hand:
+  #   ~/Nous/scripts/coderabbit_takt.sh anstoss <owner/repo> <pr-nr> [--wait]
+  #
+  # NICHT `gh pr comment <nr> --body "@coderabbitai review"`. Das umgeht den Takt:
+  # Das Werkzeug haelt den Zeitpunkt des letzten Anstosses in nous.db ueber ALLE
+  # Sessions und gibt den naechsten erst nach 15 Minuten frei — wer von Hand anstoesst,
+  # laesst die parallele Session mit einem Kontingent rechnen, das nicht frei ist.
+  # Es kontrolliert ausserdem NACH, ob CodeRabbit den Anstoss angenommen oder wegen
+  # Kontingent weggeworfen hat: Exit 5 = angestossen, aber ABGEWIESEN, der Stand ist
+  # ungeprueft; Exit 6 = Ergebnis nicht belegbar (nicht dasselbe wie "laeuft").
+  # SSOT: CODE_REVIEW_WORKFLOW.md v7.1, Abschnitt "Die Taktregel".
+  #
+  # DER PREIS DIESER EINSTELLUNG, offen benannt: Man muss ans Anstossen denken. Ein
+  # vergessener Anstoss sieht aus wie ein bestandener Review (OPS22). Deshalb prueft
+  # der Abschluss NICHT reviewDecision, sondern den HEAD-Commit-Status samt
+  # description — bei "Review rate limited" steht state auf success, obwohl nichts
+  # geprueft wurde.
+  auto_review:
+    enabled: false
+
+    # AUS DEM BESTAND UEBERNOMMEN (PhotoManager, seit 09.04.2026): Reviews auch auf
+    # Zweigen, die NICHT auf den Default-Branch zielen. Ohne das ueberspringt CodeRabbit
+    # gestapelte PRs stillschweigend — genau so blieb valhalla-moto #20 fuenf Tage
+    # ungereviewt und sah dabei aus wie "bereit zur Ueberpruefung" (OPS22).
+    # Greift, sobald jemand auto_review wieder einschaltet.
+    base_branches:
+      - main
+      - "feature/.*"
+      - "feat/.*"
+      - "fix/.*"
+      - "docs/.*"
+      - "chore/.*"
+      - "release/.*"
+
+    drafts: false
+
+    # Falls jemand auto_review spaeter wieder einschaltet: NICHT still pausieren.
+    # Am 04.08.2026 hatte sich CodeRabbit auf NousHub PR #2 selbst pausiert —
+    # 62 Commits, 0 reviewt, seit Februar, ohne jede Meldung. Erkennbar nur an einer
+    # Notiz im obersten PR-Kommentar.
+    auto_incremental_review: false
+
+  # Zusammenfassung im PR bleibt an: sie traegt den Kontingent-Hinweis samt der
+  # konkreten Wartezeit ("Next included review available in N minutes"), die in der
+  # GitHub-API NICHT steht.
+  high_level_summary: true
+  review_status: true
+
+  profile: assertive
+
+  # EIGENE PRUEFRICHTLINIEN (ergaenzt 2026-08-31, nous.db #410).
+  # CodeRabbit prueft sonst allgemein gute Praxis. Hier stehen UNSERE Regeln —
+  # jede aus einem Vorfall entstanden, der uns Zeit gekostet hat. Quellen:
+  # SECURE_CODING_STANDARDS.md, CODING_LESSONS_LEARNED.md (OPS-Reihe),
+  # 00_BOOTSTRAP.md Sektion 5d.
+  # WARUM DIE TEST-REGELN DOPPELT STEHEN (Shell- und Python-Block) statt in einem
+  # eigenen test_*-Muster: Die CodeRabbit-Doku sagt NICHT, was bei mehreren
+  # zutreffenden Mustern passiert — ob die Anweisungen addiert werden oder nur eine
+  # greift (Abschnitt Configuration, geprueft 01.09.2026; dokumentiert sind nur die
+  # Laengengrenze von 20.000 Zeichen je Eintrag und dass Glob-Muster verwendet
+  # werden). `test_foo.sh` traefe zwei Muster. Auf undokumentiertes Verhalten wird
+  # keine Pruefregel gebaut: Selbst wenn es heute additiv waere, ist das eine
+  # Zusage, die niemand gegeben hat. Und das Ausbleiben waere unsichtbar — ein nicht
+  # angewandter Pruefpunkt ist von einem bestandenen nicht zu unterscheiden.
+  # Die Muster sind deshalb DISJUNKT geschnitten: jede Datei trifft genau eines.
+  path_instructions:
+    - path: "**/*.{sh,zsh,bash}"
+      instructions: |
+        Zusaetzlich zu pruefen, alles real bei uns vorgekommen:
+        1. STILLE FEHLERPFADE: "2>/dev/null" ohne Statuspruefung, "|| true" am
+           Kommandoende, ein Exit-Status der nur in ein echo expandiert wird statt
+           zurueckgegeben zu werden. Ein Werkzeug, das im Fehlerfall schweigt, ist
+           von einem gesunden nicht zu unterscheiden. Melde jede Stelle, an der ein
+           Fehler verschluckt wird UND das Ergebnis danach eine Entscheidung steuert.
+        2. SUBSHELL-FALLEN: "exit" oder eine Log-Ausgabe in einer Funktion, die per
+           $(...) aufgerufen wird, oder in einer "while read"-Schleife hinter einer
+           Pipe. Beides wirkt nur in der Subshell — die Ausgabe wird zum
+           Rueckgabewert, der Abbruch bleibt aus.
+        3. UNGEPRUEFTE EINGABEN IN SQL: Argumente UND Umgebungsvariablen, die in
+           einen sqlite3-Aufruf interpoliert werden, brauchen dieselbe Pruefung. Eine
+           geprueffte Argumentliste neben einer ungeprueften Env-Variable ist der
+           haeufigere Fall.
+        4. ENDLOSSCHLEIFEN durch ungeprueffte Parameter: Zaehler, Blockgroesse,
+           Limit, die 0 oder nicht-numerisch sein duerfen.
+        5. PFADE IN GIT-ARBEITSVERZEICHNISSE: Ein Hook oder LaunchAgent, der auf
+           eine Datei unterhalb eines Repos zeigt, verliert sie beim Zweigwechsel —
+           lautlos.
+        6. SHEBANG GEGEN PRUEFWERKZEUG: Ein Skript mit `#!/bin/zsh`, das mit
+           `bash -n` geprueft wird, meldet "ok" und beweist nichts — zsh-Eigenes
+           (`print -r --`, `<->`-Globs, `${(f)...}`) ist in bash Syntaxfehler oder
+           fehlendes Kommando, und umgekehrt. Eine Pruefung mit der falschen Shell
+           irrt in BEIDE Richtungen. Am 01.09.2026 bei uns gemessen, an denselben
+           zwei Zeilen eines zsh-Skripts:
+             `laeuft=$(print -r -- "$roh")`   bash -n sagt OK (exit 0) — dabei
+                 gibt es `print` in bash nicht; beim Lauf kommt "command not
+                 found", und das Skript endet trotzdem mit exit 0.
+             `[[ ! "$v" == <-> ]]`            bash -n MELDET einen Syntaxfehler
+                 (exit 2) — dabei ist die Zeile in zsh voellig korrekt.
+           `zsh -n` urteilt bei beiden richtig. Eine Pruefung mit der falschen
+           Shell uebersieht also echte Fehler UND erfindet welche. Melde jede
+           Stelle, an der Shebang und tatsaechlich verwendetes Pruefwerkzeug
+           auseinandergehen.
+        NUR FUER TESTDATEIEN (test_*.sh / *_test.sh / alles unter tests/) gilt
+        zusaetzlich Folgendes. Diese vier Punkte stehen bewusst DOPPELT — auch im
+        Python-Block —, statt in einem eigenen test_*-Muster: Es ist NICHT
+        dokumentiert, was CodeRabbit tut, wenn eine Datei mehrere Muster trifft
+        (Doku geprueft 01.09.2026). Auf undokumentiertes Verhalten wird keine
+        Pruefregel gebaut; Redundanz ist billiger als eine Regel, die vielleicht
+        nie angewandt wird — und deren Ausbleiben man nicht sehen kann.
+        Zusaetzlich zu pruefen:
+        7. TESTS DUERFEN NICHTS NACH DRAUSSEN SCHICKEN: kein Aufruf, der eine
+           Nachricht, Mail, einen Kommentar oder Netzverkehr ausloest — auch nicht
+           mittelbar ueber den geprueften Code. Ein solcher Test laeuft gruen durch
+           und hat trotzdem Wirkung (bei uns: eine echte iMessage aus einem Testlauf).
+        8. TESTS DUERFEN KEINE ECHTEN ZUSTAENDE ANFASSEN: produktive Datenbank,
+           echte Logs, echtes HOME. Ein gefaelschtes HOME genuegt nicht, wenn der
+           geprueffte Code darueber hinausgreift.
+        9. ZAEHLUNGEN STATT INHALTSPRUEFUNGEN: assertEqual(len(x), 3) besteht auch
+           bei falschem Inhalt. Melde Tests, deren Name mehr verspricht als die
+           Zusicherung prueft.
+        10. PRUEFUNGEN, DIE GAR NICHT LAUFEN — und dabei wie ein Befund klingen.
+           Ein Test oder eine Wegwerf-Probe, deren Aufbau still scheitert, meldet
+           trotzdem ein Ergebnis, und zwar im Tonfall eines echten Fundes. Ein
+           falscher Befund kostet die Zeit, mit der man ihn behebt.
+           Haeufigster Fall bei uns, am 01.09.2026 gemessen: `sed -i 'Ni text'`
+           scheitert auf macOS (BSD-sed erwartet ein Argument, GNU-sed nicht) —
+           die Probe wurde nie erzeugt, lief nie, und meldete sechsmal
+           "UEBERSCHRITTEN". Weitere Faelle derselben Familie: eine Datei, die
+           per Kommandosubstitution `$(cat ...)` gelesen wird (schluckt den
+           abschliessenden Zeilenumbruch, ergibt Phantom-Abweichungen von genau
+           einem Byte); ein Testaufbau, dessen `set -e` vor der eigentlichen
+           Zusicherung abbricht; und ein Lauf mit kuenstlich geleertem PATH, der
+           damit auch den INTERPRETER entfernt ("command not found: zsh", exit 0)
+           — der Pruefling lief nie und der Test meldete Erfolg.
+           Melde jede Probe, deren AUFBAU nicht auf Erfolg geprueft wird, bevor
+           die Zusicherung ausgewertet wird — und jede, die ein Ergebnis meldet,
+           ohne dass belegt ist, dass der Pruefling ueberhaupt ausgefuehrt wurde.
+    - path: "**/*.py"
+      instructions: |
+        Zusaetzlich zu pruefen:
+        1. MELDUNGEN, DIE MEHR BEHAUPTEN ALS DIE PRUEFUNG HERGIBT: "valide",
+           "geprueft", "erfolgreich", "absturzsicher" nach einer Operation, die das
+           nicht belegt. Beispiel: ET.parse prueft Wohlgeformtheit, nicht das Schema.
+           Zu korrigieren ist die MELDUNG, nicht die Pruefung aufzublaehen.
+        2. KENNZAHLEN, DIE DAS SCHLECHTE NICHT ZAEHLEN: ein "continue" vor den
+           Zaehlern, ein Filter der eine Fehlerart ausschliesst. Die Quote meldet
+           dann 100 Prozent, waehrend ein ganzer Fall fehlt.
+        3. zip()/map() ueber zwei Listen ohne Laengenpruefung — zip bricht bei der
+           kuerzeren ab und meldet das nicht.
+        4. KLARTEXT-SECRETS: API-Keys, Tokens, Passwoerter gehoeren in die macOS
+           Keychain (nous_secret_get), nie in Code, .env oder JSON. Verbindliche
+           Hausregel, kein Stilhinweis — als Critical melden.
+        NUR FUER TESTDATEIEN (test_*.py / *_test.py / alles unter tests/) gilt
+        zusaetzlich Folgendes. Diese vier Punkte stehen bewusst DOPPELT — auch im
+        Shell-Block —, statt in einem eigenen test_*-Muster: Es ist NICHT
+        dokumentiert, was CodeRabbit tut, wenn eine Datei mehrere Muster trifft
+        (Doku geprueft 01.09.2026). Auf undokumentiertes Verhalten wird keine
+        Pruefregel gebaut; Redundanz ist billiger als eine Regel, die vielleicht
+        nie angewandt wird — und deren Ausbleiben man nicht sehen kann.
+        Zusaetzlich zu pruefen:
+        5. TESTS DUERFEN NICHTS NACH DRAUSSEN SCHICKEN: kein Aufruf, der eine
+           Nachricht, Mail, einen Kommentar oder Netzverkehr ausloest — auch nicht
+           mittelbar ueber den geprueften Code. Ein solcher Test laeuft gruen durch
+           und hat trotzdem Wirkung (bei uns: eine echte iMessage aus einem Testlauf).
+        6. TESTS DUERFEN KEINE ECHTEN ZUSTAENDE ANFASSEN: produktive Datenbank,
+           echte Logs, echtes HOME. Ein gefaelschtes HOME genuegt nicht, wenn der
+           geprueffte Code darueber hinausgreift.
+        7. ZAEHLUNGEN STATT INHALTSPRUEFUNGEN: assertEqual(len(x), 3) besteht auch
+           bei falschem Inhalt. Melde Tests, deren Name mehr verspricht als die
+           Zusicherung prueft.
+        8. PRUEFUNGEN, DIE GAR NICHT LAUFEN — und dabei wie ein Befund klingen.
+           Ein Test oder eine Wegwerf-Probe, deren Aufbau still scheitert, meldet
+           trotzdem ein Ergebnis, und zwar im Tonfall eines echten Fundes. Ein
+           falscher Befund kostet die Zeit, mit der man ihn behebt.
+           Haeufigster Fall bei uns, am 01.09.2026 gemessen: `sed -i 'Ni text'`
+           scheitert auf macOS (BSD-sed erwartet ein Argument, GNU-sed nicht) —
+           die Probe wurde nie erzeugt, lief nie, und meldete sechsmal
+           "UEBERSCHRITTEN". Weitere Faelle derselben Familie: eine Datei, die
+           per Kommandosubstitution `$(cat ...)` gelesen wird (schluckt den
+           abschliessenden Zeilenumbruch, ergibt Phantom-Abweichungen von genau
+           einem Byte); ein Testaufbau, dessen `set -e` vor der eigentlichen
+           Zusicherung abbricht; und ein Lauf mit kuenstlich geleertem PATH, der
+           damit auch den INTERPRETER entfernt ("command not found: zsh", exit 0)
+           — der Pruefling lief nie und der Test meldete Erfolg.
+           Melde jede Probe, deren AUFBAU nicht auf Erfolg geprueft wird, bevor
+           die Zusicherung ausgewertet wird — und jede, die ein Ergebnis meldet,
+           ohne dass belegt ist, dass der Pruefling ueberhaupt ausgefuehrt wurde.
+    # Endungen ergaenzt nach CodeRabbit an PR #16/#17 (Minor), Bestand gemessen:
+    # PhotoManager traegt 17 Dateien mit .tsx/.jsx — dorthin wird diese Vorlage
+    # ausgerollt, und ohne die Endungen greift fuer sie KEINE eigene Richtlinie.
+    # In nous-scripts-core selbst gibt es nur eine JS-Datei; der Befund ist also
+    # nicht hier sichtbar, sondern erst am Ziel. Genau das macht eine Vorlage
+    # aus: Ihre Luecken zeigen sich woanders.
+    - path: "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+      instructions: |
+        Zusaetzlich zu pruefen:
+        1. EINSCHLEUSUNG UEBER FREMDE DATEN: JSON.stringify maskiert "</script>"
+           NICHT. Werte aus fremden Quellen (OSM, APIs, Nutzereingaben) in einem
+           Inline-Skript oder per innerHTML/bindPopup sind Einschleusungswege.
+        2. ERFOLG OHNE BELEG: ein Statuswechsel auf "fertig", der nur belegt, dass
+           eine Operation GESTARTET wurde (a.click(), fire-and-forget).
+        3. PRUEFUNGEN, DIE ETWAS ANDERES PRUEFEN als sie sollen: eine Groessen-
+           statt einer Formatpruefung. Eine HTML-Fehlerseite ist groesser als 1 KB
+           und besteht "blob.size > 1024".
+  path_filters:
+    - "!**/*.log"
+    - "!**/dist/**"
+    - "!**/__pycache__/**"
+    - "!**/*.bak*"
+    - "!**/*.pre-*"
